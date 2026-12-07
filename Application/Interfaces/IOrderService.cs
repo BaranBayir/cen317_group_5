@@ -1,4 +1,5 @@
 ﻿using Application.DTOs.Orders;
+using Domain.Enums;
 
 namespace Application.Interfaces;
 
@@ -13,4 +14,15 @@ public interface IOrderService
     Task<OrderDto?> GetByIdAsync(
         int userId,
         int orderId);
+
+    Task<IReadOnlyList<OrderDto>> GetRestaurantOrdersAsync(int userId);
+
+    Task<OrderDto?> GetRestaurantOrderByIdAsync(
+        int userId,
+        int orderId);
+
+    Task<OrderResult> UpdateStatusAsync(
+        int userId,
+        int orderId,
+        OrderStatus status);
 }

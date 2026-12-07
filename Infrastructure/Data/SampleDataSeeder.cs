@@ -1,8 +1,9 @@
-﻿
+
 using Domain.Entities;
 using Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace Infrastructure.Data;
 
@@ -10,7 +11,8 @@ public static class SampleDataSeeder
 {
     public static async Task SeedAsync(
         UserManager<ApplicationUser> userManager,
-        AppDbContext dbContext)
+        AppDbContext dbContext,
+        IConfiguration configuration)
     {
         await EnsureRestaurantAsync(
             userManager,
@@ -21,6 +23,7 @@ public static class SampleDataSeeder
             "Demo Burger House",
             "Örnek adres, Adana",
             "0000000000",
+            configuration["DemoAccounts:OwnerPassword"],
             new Menu
             {
                 Categories = new List<Category>
@@ -109,6 +112,7 @@ public static class SampleDataSeeder
             "Demo Pizza House",
             "Örnek adres, Adana",
             "0000000001",
+            configuration["DemoAccounts:OwnerPassword"],
             new Menu
             {
                 Categories = new List<Category>
@@ -139,6 +143,7 @@ public static class SampleDataSeeder
         string restaurantName,
         string address,
         string phoneNumber,
+        string? ownerPassword,
         Menu menu)
     {
         var owner = await userManager.FindByEmailAsync(ownerEmail);
@@ -183,6 +188,25 @@ public static class SampleDataSeeder
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(ownerPassword))
+        {
+            var resetToken = await userManager.GeneratePasswordResetTokenAsync(owner);
+            var passwordResult = await userManager.ResetPasswordAsync(
+                owner, resetToken, ownerPassword);
+
+            if (!passwordResult.Succeeded)
+            {
+                var errors = string.Join(
+                    ", ",
+                    passwordResult.Errors.Select(e => e.Description));
+
+                throw new InvalidOperationException(
+                    $"Demo owner password could not be reset: {errors}");
+            }
+
+            await userManager.ResetAccessFailedCountAsync(owner);
+            await userManager.SetLockoutEndDateAsync(owner, null);
+        }
         var restaurantExists = await dbContext.Restaurants
             .AnyAsync(r => r.UserId == owner.Id);
 
