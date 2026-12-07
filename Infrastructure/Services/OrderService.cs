@@ -1,0 +1,390 @@
+﻿using Application.DTOs.Orders;
+using Application.Interfaces;
+using Domain.Entities;
+using Domain.Enums;
+using Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace Infrastructure.Services;
+
+public class OrderService(AppDbContext dbContext) : IOrderService
+{
+    public async Task<OrderResult> CreateAsync(
+        int userId,
+        CreateOrderRequest request)
+    {
+        await using var transaction =
+            await dbContext.Database.BeginTransactionAsync();
+
+        var address = await dbContext.CustomerAddresses
+            .FirstOrDefaultAsync(a =>
+                a.Id == request.AddressId &&
+                a.UserId == userId);
+
+        if (address is null)
+        {
+            return OrderResult.Fail(
+                OrderFailure.Validation,
+                "The selected delivery address was not found.");
+        }
+
+        var cart = await dbContext.Carts
+            .Include(c => c.CartItems)
+                .ThenInclude(i => i.CategoryItem)
+            .Include(c => c.CartItems)
+                .ThenInclude(i => i.SelectedOptions)
+                    .ThenInclude(o => o.Option)
+            .Include(c => c.CartItems)
+                .ThenInclude(i => i.SelectedAddons)
+                    .ThenInclude(a => a.Addon)
+            .Where(c => c.UserId == userId)
+            .OrderBy(c => c.Id)
+            .FirstOrDefaultAsync();
+
+        if (cart is null || cart.CartItems.Count == 0)
+        {
+            return OrderResult.Fail(
+                OrderFailure.Validation,
+                "Your cart is empty.");
+        }
+
+        var cartLines = cart.CartItems.Select(item =>
+        {
+            var unitPrice =
+                item.CategoryItem.Price +
+                item.SelectedOptions.Sum(o => o.Option.PriceModifier) +
+                item.SelectedAddons.Sum(a => a.Addon.PriceModifier);
+
+            return (
+                Item: item,
+                UnitPrice: unitPrice,
+                LineTotal: unitPrice * item.Quantity
+            );
+        }).ToList();
+
+        var subtotal = cartLines.Sum(line => line.LineTotal);
+
+        Promotion? promotion = null;
+        var itemDiscounts = new Dictionary<int, decimal>();
+        decimal totalDiscount = 0;
+
+        var promotionCode = request.PromotionCode?.Trim();
+
+        if (!string.IsNullOrWhiteSpace(promotionCode))
+        {
+            promotion = await dbContext.Promotions
+                .AsNoTracking()
+                .Include(p => p.PromotionItems)
+                .FirstOrDefaultAsync(p =>
+                    p.Code != null &&
+                    p.Code.ToUpper() == promotionCode.ToUpper());
+
+            if (promotion is null)
+            {
+                return OrderResult.Fail(
+                    OrderFailure.Validation,
+                    "Promotion code not found.");
+            }
+
+            var now = DateTime.UtcNow;
+
+            if (!promotion.IsActive ||
+                promotion.StartAt > promotion.EndAt ||
+                now < promotion.StartAt ||
+                now > promotion.EndAt)
+            {
+                return OrderResult.Fail(
+                    OrderFailure.Validation,
+                    "This promotion is not active or valid at this time.");
+            }
+
+            if (promotion.RestaurantId != cart.RestaurantId)
+            {
+                return OrderResult.Fail(
+                    OrderFailure.Validation,
+                    "This promotion belongs to another restaurant.");
+            }
+
+            if (promotion.MinOrderAmount < 0 ||
+                subtotal < promotion.MinOrderAmount)
+            {
+                return OrderResult.Fail(
+                    OrderFailure.Validation,
+                    "The minimum order amount has not been reached.");
+            }
+
+            decimal eligibleAmount;
+            var eligibleLines = cartLines;
+
+            if (promotion.AppliesTo == PromotionAppliesTo.Order)
+            {
+                eligibleAmount = subtotal;
+            }
+            else if (promotion.AppliesTo == PromotionAppliesTo.Item)
+            {
+                var eligibleItemIds = promotion.PromotionItems
+                    .Select(x => x.CategoryItemId)
+                    .ToHashSet();
+
+                eligibleLines = cartLines
+                    .Where(line =>
+                        eligibleItemIds.Contains(line.Item.CategoryItemId))
+                    .ToList();
+
+                eligibleAmount = eligibleLines.Sum(line => line.LineTotal);
+
+                if (eligibleAmount <= 0)
+                {
+                    return OrderResult.Fail(
+                        OrderFailure.Validation,
+                        "Your cart does not contain products eligible for this promotion.");
+                }
+            }
+            else
+            {
+                return OrderResult.Fail(
+                    OrderFailure.Validation,
+                    "Invalid promotion type.");
+            }
+
+            if (promotion.DiscountValue <= 0)
+            {
+                return OrderResult.Fail(
+                    OrderFailure.Validation,
+                    "Invalid promotion discount value.");
+            }
+
+            decimal discountAmount;
+
+            if (promotion.DiscountType == DiscountType.Percentage)
+            {
+                if (promotion.DiscountValue > 100)
+                {
+                    return OrderResult.Fail(
+                        OrderFailure.Validation,
+                        "Invalid percentage discount value.");
+                }
+
+                discountAmount =
+                    eligibleAmount * promotion.DiscountValue / 100m;
+            }
+            else if (promotion.DiscountType == DiscountType.Fixed)
+            {
+                discountAmount = promotion.DiscountValue;
+            }
+            else
+            {
+                return OrderResult.Fail(
+                    OrderFailure.Validation,
+                    "Invalid discount type.");
+            }
+
+            discountAmount = Math.Round(
+                Math.Min(discountAmount, eligibleAmount),
+                2,
+                MidpointRounding.AwayFromZero);
+
+            totalDiscount = discountAmount;
+
+            if (promotion.AppliesTo == PromotionAppliesTo.Item)
+            {
+                var remainingDiscount = discountAmount;
+
+                for (var i = 0; i < eligibleLines.Count; i++)
+                {
+                    var line = eligibleLines[i];
+
+                    var allocatedDiscount = i == eligibleLines.Count - 1
+                        ? remainingDiscount
+                        : Math.Round(
+                            discountAmount * line.LineTotal / eligibleAmount,
+                            2,
+                            MidpointRounding.AwayFromZero);
+
+                    allocatedDiscount = Math.Min(
+                        allocatedDiscount,
+                        Math.Min(remainingDiscount, line.LineTotal));
+
+                    itemDiscounts[line.Item.Id] = allocatedDiscount;
+
+                    remainingDiscount = Math.Round(
+                        remainingDiscount - allocatedDiscount,
+                        2,
+                        MidpointRounding.AwayFromZero);
+                }
+            }
+        }
+
+        var orderItems = cartLines.Select(line =>
+        {
+            itemDiscounts.TryGetValue(
+                line.Item.Id,
+                out var lineDiscount);
+
+            return new OrderItem
+            {
+                CategoryItemId = line.Item.CategoryItemId,
+                Quantity = line.Item.Quantity,
+                UnitPrice = line.UnitPrice,
+                PromotionId = lineDiscount > 0 ? promotion?.Id : null,
+                DiscountAmount = lineDiscount,
+
+                OrderItemOptions = line.Item.SelectedOptions
+                    .Select(option => new OrderItemOption
+                    {
+                        OptionId = option.OptionId,
+                        PriceModifier = option.Option.PriceModifier
+                    })
+                    .ToList(),
+
+                OrderItemAddons = line.Item.SelectedAddons
+                    .Select(addon => new OrderItemAddon
+                    {
+                        AddonId = addon.AddonId,
+                        PriceModifier = addon.Addon.PriceModifier
+                    })
+                    .ToList()
+            };
+        }).ToList();
+
+        var order = new Order
+        {
+            Status = OrderStatus.Pending,
+            RestaurantId = cart.RestaurantId,
+            UserId = userId,
+            PromotionId = promotion?.Id,
+            TotalAmount = Math.Round(
+                subtotal - totalDiscount,
+                2,
+                MidpointRounding.AwayFromZero),
+            DeliveryAddress =
+                $"{address.Title} - {address.City}/{address.District}, {address.AddressLine}",
+            OrderItems = orderItems,
+            StatusHistory = new List<OrderStatusHistory>
+            {
+                new()
+                {
+                    Status = OrderStatus.Pending,
+                    ChangedAt = DateTime.UtcNow
+                }
+            }
+        };
+
+        dbContext.Orders.Add(order);
+
+        cart.CartItems.Clear();
+
+        await dbContext.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        var createdOrder = await GetByIdAsync(userId, order.Id);
+
+        return createdOrder is null
+            ? OrderResult.Fail(
+                OrderFailure.NotFound,
+                "The order was created but could not be retrieved.")
+            : OrderResult.Success(createdOrder);
+    }
+
+    public async Task<IReadOnlyList<OrderDto>> GetAllAsync(int userId)
+    {
+        var orders = await OrderDetailsQuery()
+            .Where(o => o.UserId == userId)
+            .OrderByDescending(o => o.Id)
+            .ToListAsync();
+
+        return orders.Select(MapOrder).ToList();
+    }
+
+    public async Task<OrderDto?> GetByIdAsync(
+        int userId,
+        int orderId)
+    {
+        var order = await OrderDetailsQuery()
+            .FirstOrDefaultAsync(o =>
+                o.Id == orderId &&
+                o.UserId == userId);
+
+        return order is null ? null : MapOrder(order);
+    }
+
+    private IQueryable<Order> OrderDetailsQuery()
+    {
+        return dbContext.Orders
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(o => o.Restaurant)
+            .Include(o => o.Promotion)
+            .Include(o => o.OrderItems)
+                .ThenInclude(i => i.CategoryItem)
+            .Include(o => o.OrderItems)
+                .ThenInclude(i => i.OrderItemOptions)
+                    .ThenInclude(x => x.Option)
+            .Include(o => o.OrderItems)
+                .ThenInclude(i => i.OrderItemAddons)
+                    .ThenInclude(x => x.Addon)
+            .Include(o => o.StatusHistory);
+    }
+
+    private static OrderDto MapOrder(Order order)
+    {
+        var subtotal = order.OrderItems.Sum(
+            item => item.UnitPrice * item.Quantity);
+
+        return new OrderDto
+        {
+            Id = order.Id,
+            Status = order.Status,
+            RestaurantId = order.RestaurantId,
+            RestaurantName = order.Restaurant.Name,
+
+            PromotionId = order.PromotionId,
+            PromotionCode = order.Promotion?.Code,
+            PromotionName = order.Promotion?.Name,
+
+            Subtotal = subtotal,
+            DiscountAmount = subtotal - order.TotalAmount,
+            TotalAmount = order.TotalAmount,
+            DeliveryAddress = order.DeliveryAddress,
+
+            Items = order.OrderItems.Select(item => new OrderItemDto
+            {
+                Id = item.Id,
+                CategoryItemId = item.CategoryItemId,
+                ProductName = item.CategoryItem.Name,
+                Quantity = item.Quantity,
+                UnitPrice = item.UnitPrice,
+                DiscountAmount = item.DiscountAmount,
+                LineTotal =
+                    item.UnitPrice * item.Quantity - item.DiscountAmount,
+
+                Options = item.OrderItemOptions
+                    .Select(option => new OrderItemOptionDto
+                    {
+                        OptionId = option.OptionId,
+                        Name = option.Option.Name,
+                        PriceModifier = option.PriceModifier
+                    })
+                    .ToList(),
+
+                Addons = item.OrderItemAddons
+                    .Select(addon => new OrderItemAddonDto
+                    {
+                        AddonId = addon.AddonId,
+                        Name = addon.Addon.Name,
+                        PriceModifier = addon.PriceModifier
+                    })
+                    .ToList()
+            }).ToList(),
+
+            StatusHistory = order.StatusHistory
+                .OrderBy(history => history.ChangedAt)
+                .Select(history => new OrderStatusHistoryDto
+                {
+                    Status = history.Status,
+                    ChangedAt = history.ChangedAt
+                })
+                .ToList()
+        };
+    }
+}
