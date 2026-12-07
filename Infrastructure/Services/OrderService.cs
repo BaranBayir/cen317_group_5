@@ -308,6 +308,107 @@ public class OrderService(AppDbContext dbContext) : IOrderService
         return order is null ? null : MapOrder(order);
     }
 
+    public async Task<IReadOnlyList<OrderDto>> GetRestaurantOrdersAsync(int userId)
+    {
+        var orders = await OrderDetailsQuery()
+            .Where(o => o.Restaurant.UserId == userId)
+            .OrderByDescending(o => o.Id)
+            .ToListAsync();
+
+        return orders.Select(MapOrder).ToList();
+    }
+
+    public async Task<OrderDto?> GetRestaurantOrderByIdAsync(
+        int userId,
+        int orderId)
+    {
+        var order = await OrderDetailsQuery()
+            .FirstOrDefaultAsync(o =>
+                o.Id == orderId &&
+                o.Restaurant.UserId == userId);
+
+        return order is null ? null : MapOrder(order);
+    }
+
+    public async Task<OrderResult> UpdateStatusAsync(
+        int userId,
+        int orderId,
+        OrderStatus status)
+    {
+        if (!Enum.IsDefined(typeof(OrderStatus), status))
+        {
+            return OrderResult.Fail(
+                OrderFailure.Validation,
+                "The selected order status is invalid.");
+        }
+
+        var order = await dbContext.Orders
+            .Include(o => o.Restaurant)
+            .FirstOrDefaultAsync(o =>
+                o.Id == orderId &&
+                o.Restaurant.UserId == userId);
+
+        if (order is null)
+        {
+            return OrderResult.Fail(
+                OrderFailure.NotFound,
+                "The order was not found.");
+        }
+
+        if (!CanTransitionStatus(order.Status, status))
+        {
+            return OrderResult.Fail(
+                OrderFailure.Conflict,
+                $"Cannot change order status from {order.Status} to {status}.");
+        }
+
+        order.Status = status;
+
+        dbContext.OrderStatusHistories.Add(new OrderStatusHistory
+        {
+            OrderId = order.Id,
+            Status = status,
+            ChangedAt = DateTime.UtcNow
+        });
+
+        await dbContext.SaveChangesAsync();
+
+        var updatedOrder = await GetRestaurantOrderByIdAsync(userId, orderId);
+
+        return updatedOrder is null
+            ? OrderResult.Fail(
+                OrderFailure.NotFound,
+                "The updated order could not be retrieved.")
+            : OrderResult.Success(updatedOrder);
+    }
+
+    private static bool CanTransitionStatus(
+        OrderStatus current,
+        OrderStatus next)
+    {
+        return current switch
+        {
+            OrderStatus.Pending =>
+                next == OrderStatus.Confirmed ||
+                next == OrderStatus.Cancelled,
+
+            OrderStatus.Confirmed =>
+                next == OrderStatus.Preparing ||
+                next == OrderStatus.Cancelled,
+
+            OrderStatus.Preparing =>
+                next == OrderStatus.ReadyForPickup ||
+                next == OrderStatus.Cancelled,
+
+            OrderStatus.ReadyForPickup =>
+                next == OrderStatus.OutForDelivery,
+
+            OrderStatus.OutForDelivery =>
+                next == OrderStatus.Delivered,
+
+            _ => false
+        };
+    }
     private IQueryable<Order> OrderDetailsQuery()
     {
         return dbContext.Orders

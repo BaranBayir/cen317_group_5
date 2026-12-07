@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using API.Filters;
 using Application.Interfaces;
 using Infrastructure.Data;
@@ -91,7 +91,7 @@ await using (var scope = app.Services.CreateAsyncScope())
         var dbContext = scope.ServiceProvider
             .GetRequiredService<AppDbContext>();
 
-        await SampleDataSeeder.SeedAsync(userManager, dbContext);
+        await SampleDataSeeder.SeedAsync(userManager, dbContext, app.Configuration);
     }
 }
 
