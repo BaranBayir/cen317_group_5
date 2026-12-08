@@ -2,6 +2,9 @@
 
 namespace Application.DTOs.Orders;
 
+public sealed record AvailableOrderDto(
+    int Id, int RestaurantId, string RestaurantName, string PickupAddress);
+
 public class OrderDto
 {
     public int Id { get; init; }

@@ -25,4 +25,12 @@ public interface IOrderService
         int userId,
         int orderId,
         OrderStatus status);
+
+    Task<IReadOnlyList<AvailableOrderDto>?> GetAvailableCourierOrdersAsync(int userId);
+
+    Task<IReadOnlyList<OrderDto>?> GetAssignedCourierOrdersAsync(int userId);
+
+    Task<OrderResult> ClaimAsync(int userId, int orderId);
+
+    Task<OrderResult> UpdateCourierStatusAsync(int userId, int orderId, OrderStatus status);
 }

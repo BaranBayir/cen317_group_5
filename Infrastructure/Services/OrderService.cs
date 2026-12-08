@@ -330,10 +330,88 @@ public class OrderService(AppDbContext dbContext) : IOrderService
         return order is null ? null : MapOrder(order);
     }
 
-    public async Task<OrderResult> UpdateStatusAsync(
-        int userId,
+    public Task<OrderResult> UpdateStatusAsync(int userId, int orderId, OrderStatus status) =>
+        ChangeStatusAsync(
+            dbContext.Orders.Where(o => o.Restaurant.UserId == userId),
+            orderId, status, CanRestaurantTransition);
+
+    public async Task<IReadOnlyList<AvailableOrderDto>?> GetAvailableCourierOrdersAsync(int userId)
+    {
+        var courier = await FindCourierAsync(userId);
+        if (courier is null)
+            return null;
+
+        if (!courier.IsAvailable)
+            return Array.Empty<AvailableOrderDto>();
+
+        return await AvailableOrders()
+            .OrderBy(o => o.Id)
+            .Select(o => new AvailableOrderDto(o.Id, o.RestaurantId, o.Restaurant.Name, o.Restaurant.Address))
+            .ToListAsync();
+    }
+
+    public async Task<IReadOnlyList<OrderDto>?> GetAssignedCourierOrdersAsync(int userId)
+    {
+        var courier = await FindCourierAsync(userId);
+        if (courier is null)
+            return null;
+
+        var orders = await OrderDetailsQuery()
+            .Where(o => o.CourierId == courier.Id)
+            .OrderByDescending(o => o.Id)
+            .ToListAsync();
+
+        return orders.Select(MapOrder).ToList();
+    }
+
+    public async Task<OrderResult> ClaimAsync(int userId, int orderId)
+    {
+        var courier = await FindCourierAsync(userId);
+        if (courier is null || !courier.IsAvailable)
+            return OrderResult.Fail(OrderFailure.Forbidden, "An available courier profile is required.");
+
+        var affected = await AvailableOrders()
+            .Where(o => o.Id == orderId &&
+                dbContext.Couriers.Any(c => c.Id == courier.Id && c.UserId == userId && c.IsAvailable))
+            .ExecuteUpdateAsync(setters => setters.SetProperty(o => o.CourierId, (int?)courier.Id));
+
+        if (affected == 0)
+        {
+            return await dbContext.Orders.AnyAsync(o => o.Id == orderId)
+                ? OrderResult.Fail(OrderFailure.Conflict, "The order is no longer available to claim.")
+                : OrderResult.Fail(OrderFailure.NotFound, "The order was not found.");
+        }
+
+        var order = await OrderDetailsQuery()
+            .SingleAsync(o => o.Id == orderId && o.CourierId == courier.Id);
+        return OrderResult.Success(MapOrder(order));
+    }
+
+    public async Task<OrderResult> UpdateCourierStatusAsync(int userId, int orderId, OrderStatus status)
+    {
+        var courier = await FindCourierAsync(userId);
+        if (courier is null)
+            return OrderResult.Fail(OrderFailure.Forbidden, "A courier profile is required.");
+
+        return await ChangeStatusAsync(
+            dbContext.Orders.Where(o => o.CourierId == courier.Id),
+            orderId, status,
+            (current, next) =>
+                (current == OrderStatus.ReadyForPickup && next == OrderStatus.OutForDelivery) ||
+                (current == OrderStatus.OutForDelivery && next == OrderStatus.Delivered));
+    }
+
+    private Task<Courier?> FindCourierAsync(int userId) =>
+        dbContext.Couriers.AsNoTracking().SingleOrDefaultAsync(c => c.UserId == userId);
+
+    private IQueryable<Order> AvailableOrders() =>
+        dbContext.Orders.Where(o => o.Status == OrderStatus.ReadyForPickup && o.CourierId == null);
+
+    private async Task<OrderResult> ChangeStatusAsync(
+        IQueryable<Order> scopedOrders,
         int orderId,
-        OrderStatus status)
+        OrderStatus status,
+        Func<OrderStatus, OrderStatus, bool> canTransition)
     {
         if (!Enum.IsDefined(typeof(OrderStatus), status))
         {
@@ -342,47 +420,45 @@ public class OrderService(AppDbContext dbContext) : IOrderService
                 "The selected order status is invalid.");
         }
 
-        var order = await dbContext.Orders
-            .Include(o => o.Restaurant)
-            .FirstOrDefaultAsync(o =>
-                o.Id == orderId &&
-                o.Restaurant.UserId == userId);
+        var target = scopedOrders.Where(o => o.Id == orderId);
+        var currentStatus = await target.Select(o => (OrderStatus?)o.Status).SingleOrDefaultAsync();
 
-        if (order is null)
+        if (currentStatus is null)
         {
             return OrderResult.Fail(
                 OrderFailure.NotFound,
                 "The order was not found.");
         }
 
-        if (!CanTransitionStatus(order.Status, status))
+        if (!canTransition(currentStatus.Value, status))
         {
             return OrderResult.Fail(
                 OrderFailure.Conflict,
-                $"Cannot change order status from {order.Status} to {status}.");
+                $"Cannot change order status from {currentStatus} to {status}.");
         }
 
-        order.Status = status;
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        var affected = await target.Where(o => o.Status == currentStatus.Value)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(o => o.Status, status));
+
+        if (affected == 0)
+            return OrderResult.Fail(OrderFailure.Conflict, "The order changed before the status update.");
 
         dbContext.OrderStatusHistories.Add(new OrderStatusHistory
         {
-            OrderId = order.Id,
+            OrderId = orderId,
             Status = status,
             ChangedAt = DateTime.UtcNow
         });
 
         await dbContext.SaveChangesAsync();
 
-        var updatedOrder = await GetRestaurantOrderByIdAsync(userId, orderId);
-
-        return updatedOrder is null
-            ? OrderResult.Fail(
-                OrderFailure.NotFound,
-                "The updated order could not be retrieved.")
-            : OrderResult.Success(updatedOrder);
+        var updatedOrder = await OrderDetailsQuery().SingleAsync(o => o.Id == orderId);
+        await transaction.CommitAsync();
+        return OrderResult.Success(MapOrder(updatedOrder));
     }
 
-    private static bool CanTransitionStatus(
+    private static bool CanRestaurantTransition(
         OrderStatus current,
         OrderStatus next)
     {
@@ -399,12 +475,6 @@ public class OrderService(AppDbContext dbContext) : IOrderService
             OrderStatus.Preparing =>
                 next == OrderStatus.ReadyForPickup ||
                 next == OrderStatus.Cancelled,
-
-            OrderStatus.ReadyForPickup =>
-                next == OrderStatus.OutForDelivery,
-
-            OrderStatus.OutForDelivery =>
-                next == OrderStatus.Delivered,
 
             _ => false
         };

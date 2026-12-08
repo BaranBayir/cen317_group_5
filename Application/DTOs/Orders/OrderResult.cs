@@ -4,7 +4,8 @@ public enum OrderFailure
 {
     NotFound,
     Conflict,
-    Validation
+    Validation,
+    Forbidden
 }
 
 public class OrderResult
