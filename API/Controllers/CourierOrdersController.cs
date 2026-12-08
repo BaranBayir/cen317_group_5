@@ -1,9 +1,11 @@
 using System.Security.Claims;
+using API.Hubs;
 using Application.DTOs.Orders;
 using Application.Interfaces;
 using Infrastructure.Identity;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 
 namespace API.Controllers;
 
@@ -11,7 +13,7 @@ namespace API.Controllers;
 [Route("api/courier/orders")]
 [Authorize(Roles = RoleNames.Courier)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public class CourierOrdersController(IOrderService orderService) : ControllerBase
+public class CourierOrdersController(IOrderService orderService, IHubContext<OrderHub> orderHub) : ControllerBase
 {
     [HttpGet("available")]
     public async Task<IActionResult> GetAvailable()
@@ -39,7 +41,15 @@ public class CourierOrdersController(IOrderService orderService) : ControllerBas
         if (!TryGetUserId(out var userId))
             return Unauthorized();
 
-        return ToResponse(await orderService.ClaimAsync(userId, orderId));
+        var result = await orderService.ClaimAsync(userId, orderId);
+        if (result.Succeeded)
+        {
+            await orderHub.Clients
+                .Groups(["couriers:available", $"order:{orderId}"])
+                .SendAsync("OrderClaimed", new { orderId });
+        }
+
+        return ToResponse(result);
     }
 
     [HttpPatch("{orderId:int:min(1)}/status")]
@@ -51,7 +61,17 @@ public class CourierOrdersController(IOrderService orderService) : ControllerBas
         if (request.Status is null)
             return BadRequest(new { errors = new[] { "Status is required." } });
 
-        return ToResponse(await orderService.UpdateCourierStatusAsync(userId, orderId, request.Status.Value));
+        var result = await orderService.UpdateCourierStatusAsync(userId, orderId, request.Status.Value);
+        if (result.Succeeded)
+        {
+            await orderHub.Clients.Group($"order:{orderId}").SendAsync("OrderStatusChanged", new
+            {
+                orderId = result.Order?.Id,
+                status = result.Order?.Status
+            });
+        }
+
+        return ToResponse(result);
     }
 
     private bool TryGetUserId(out int userId) =>

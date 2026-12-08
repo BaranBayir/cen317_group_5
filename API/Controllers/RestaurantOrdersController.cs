@@ -1,9 +1,11 @@
 ﻿using System.Security.Claims;
+using API.Hubs;
 using Application.DTOs.Orders;
 using Application.Interfaces;
 using Infrastructure.Identity;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 
 namespace API.Controllers;
 
@@ -11,7 +13,7 @@ namespace API.Controllers;
 [Route("api/restaurant/orders")]
 [Authorize(Roles = RoleNames.RestaurantOwner)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public class RestaurantOrdersController(IOrderService orderService) : ControllerBase
+public class RestaurantOrdersController(IOrderService orderService, IHubContext<OrderHub> orderHub) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> GetAll()
@@ -60,7 +62,22 @@ public class RestaurantOrdersController(IOrderService orderService) : Controller
             request.Status.Value);
 
         if (result.Succeeded)
+        {
+            await orderHub.Clients.Group($"order:{orderId}").SendAsync("OrderStatusChanged", new
+            {
+                orderId = result.Order?.Id,
+                status = result.Order?.Status
+            });
+
+            if (result.Order?.Status == Domain.Enums.OrderStatus.ReadyForPickup)
+            {
+                await orderHub.Clients.Group($"couriers:available").SendAsync("OrderAvailable", new
+                {
+                    orderId = result.Order.Id
+                });
+            }
             return Ok(result.Order);
+        }
 
         return result.Failure switch
         {

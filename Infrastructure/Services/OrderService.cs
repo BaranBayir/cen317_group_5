@@ -506,6 +506,7 @@ public class OrderService(AppDbContext dbContext) : IOrderService
         {
             Id = order.Id,
             Status = order.Status,
+            IsCourierAssigned = order.CourierId.HasValue,
             RestaurantId = order.RestaurantId,
             RestaurantName = order.Restaurant.Name,
 
@@ -557,5 +558,17 @@ public class OrderService(AppDbContext dbContext) : IOrderService
                 })
                 .ToList()
         };
+    }
+
+    public async Task<bool> CanReceiveAvailableOrdersAsync(int userId)
+    {
+        var result = await FindCourierAsync(userId);
+
+        if (result is not null && result.IsAvailable)
+        {
+            return true;
+        }
+
+        return false;
     }
 }

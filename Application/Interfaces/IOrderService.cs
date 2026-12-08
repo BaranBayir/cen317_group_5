@@ -33,4 +33,6 @@ public interface IOrderService
     Task<OrderResult> ClaimAsync(int userId, int orderId);
 
     Task<OrderResult> UpdateCourierStatusAsync(int userId, int orderId, OrderStatus status);
+
+    Task<bool> CanReceiveAvailableOrdersAsync(int userId);
 }

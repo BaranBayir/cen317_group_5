@@ -9,6 +9,7 @@ public class OrderDto
 {
     public int Id { get; init; }
     public OrderStatus Status { get; init; }
+    public bool IsCourierAssigned { get; init; }
 
     public int RestaurantId { get; init; }
     public string RestaurantName { get; init; } = string.Empty;

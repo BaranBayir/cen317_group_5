@@ -1,9 +1,11 @@
 ﻿using System.Security.Claims;
+using API.Hubs;
 using Application.DTOs.Orders;
 using Application.Interfaces;
 using Infrastructure.Identity;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 
 namespace API.Controllers;
 
@@ -11,7 +13,7 @@ namespace API.Controllers;
 [Route("api/orders")]
 [Authorize(Roles = RoleNames.Customer)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public class OrdersController(IOrderService orderService) : ControllerBase
+public class OrdersController(IOrderService orderService, IHubContext<OrderHub> orderHub) : ControllerBase
 {
     [HttpPost]
     public async Task<IActionResult> Create(
@@ -26,6 +28,13 @@ public class OrdersController(IOrderService orderService) : ControllerBase
 
         if (result.Succeeded)
         {
+            var order = result.Order!;
+            await orderHub.Clients.Group($"restaurant:{order.RestaurantId}").SendAsync("NewOrder", new
+            {
+                orderId = order.Id,
+                status = order.Status
+            });
+
             return CreatedAtAction(
                 nameof(GetById),
                 new { orderId = result.Order!.Id },

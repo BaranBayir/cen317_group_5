@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using API.Filters;
+using API.Hubs;
 using Application.Interfaces;
 using Infrastructure.Data;
 using Infrastructure.Identity;
@@ -71,6 +72,8 @@ builder.Services.AddAntiforgery(options =>
 builder.Services.AddScoped<ValidateAntiforgeryTokenFilter>();
 builder.Services.AddControllers(options =>
     options.Filters.AddService<ValidateAntiforgeryTokenFilter>());
+
+builder.Services.AddSignalR();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
@@ -110,5 +113,6 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHub<OrderHub>("/hubs/orders");
 
 app.Run();

@@ -101,4 +101,10 @@ public class RestaurantService(AppDbContext dbContext) : IRestaurantService
                 .ToList() ?? new List<MenuCategoryDto>()
         };
     }
+
+    public async Task<bool> IsOwnerAsync(int userId, int restaurantId)
+    {
+        var result = await  dbContext.Restaurants.AnyAsync(restaurant => restaurant.Id == restaurantId && restaurant.UserId == userId);
+        return result;
+    }
 }
