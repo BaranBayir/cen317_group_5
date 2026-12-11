@@ -164,6 +164,7 @@ public static class SampleDataSeeder
                     }
                 }
             });
+        await DemoCatalogSeeder.SeedAsync(userManager, dbContext, configuration);
     }
 
     private static async Task EnsureRestaurantAsync(
