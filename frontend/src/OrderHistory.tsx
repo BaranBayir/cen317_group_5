@@ -145,6 +145,7 @@ export default function OrderHistory({ onClose }: Props) {
       });
 
       setOrders(sorted);
+      setDetails(Object.fromEntries(sorted.map((order) => [order.id, order])));
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Siparişler yüklenemedi."
@@ -228,6 +229,7 @@ export default function OrderHistory({ onClose }: Props) {
           }
         })
       );
+      if (isActive) await loadOrders();
     };
 
     connection.onreconnected(() => {
@@ -258,7 +260,7 @@ export default function OrderHistory({ onClose }: Props) {
       connection.off("OrderStatusChanged", handleStatusChanged);
       void connection.stop();
     };
-  }, []);
+  }, [loadOrders]);
 
   const toggleDetails = async (orderId: number) => {
     if (expandedOrderId === orderId) {

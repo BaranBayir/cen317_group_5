@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { HubConnectionBuilder } from "@microsoft/signalr";
 import { apiRequest } from "./api";
 import "./RestaurantDashboard.css";
@@ -46,11 +46,6 @@ type Order = {
     status: number;
     changedAt: string;
   }[];
-};
-
-type RestaurantOrderChangedEvent = {
-  orderId?: number;
-  status?: number;
 };
 
 type RestaurantDashboardProps = {
@@ -111,17 +106,20 @@ function RestaurantDashboard({ onClose }: RestaurantDashboardProps) {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const selectedOrder = orders.find((order) => order.id === selectedOrderId);
   const [loading, setLoading] = useState(true);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const latestLoad = useRef(0);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [error, setError] = useState("");
 
   const loadDashboard = useCallback(async () => {
+    const request = ++latestLoad.current;
     const [restaurantData, orderData] = await Promise.all([
       apiRequest<Restaurant>("/api/restaurants/mine"),
       apiRequest<Order[]>("/api/restaurant/orders"),
     ]);
+
+    if (request !== latestLoad.current) return;
 
     const sortedOrders = [...orderData].sort((a, b) => b.id - a.id);
 
@@ -134,20 +132,6 @@ function RestaurantDashboard({ onClose }: RestaurantDashboardProps) {
 
       return sortedOrders[0]?.id ?? null;
     });
-  }, []);
-
-  const refreshOrder = useCallback(async (orderId: number) => {
-    const updatedOrder = await apiRequest<Order>(
-      `/api/restaurant/orders/${orderId}`
-    );
-
-    setOrders((current) =>
-      current.map((order) => order.id === orderId ? updatedOrder : order)
-    );
-
-    setSelectedOrder((current) =>
-      current?.id === orderId ? updatedOrder : current
-    );
   }, []);
 
   useEffect(() => {
@@ -177,42 +161,6 @@ function RestaurantDashboard({ onClose }: RestaurantDashboardProps) {
   useEffect(() => {
     let isActive = true;
 
-    if (selectedOrderId === null) {
-      setSelectedOrder(null);
-      return;
-    }
-
-    setDetailLoading(true);
-
-    void apiRequest<Order>(`/api/restaurant/orders/${selectedOrderId}`)
-      .then((order) => {
-        if (isActive) {
-          setSelectedOrder(order);
-        }
-      })
-      .catch((loadError: unknown) => {
-        if (isActive) {
-          setError(
-            loadError instanceof Error
-              ? loadError.message
-              : "Sipariş ayrıntısı yüklenemedi."
-          );
-        }
-      })
-      .finally(() => {
-        if (isActive) {
-          setDetailLoading(false);
-        }
-      });
-
-    return () => {
-      isActive = false;
-    };
-  }, [selectedOrderId]);
-
-  useEffect(() => {
-    let isActive = true;
-
     const connection = new HubConnectionBuilder()
       .withUrl("/hubs/orders", { withCredentials: true })
       .withAutomaticReconnect()
@@ -225,23 +173,17 @@ function RestaurantDashboard({ onClose }: RestaurantDashboardProps) {
 
       if (isActive) {
         await connection.invoke("JoinRestaurantAsync", currentRestaurant.id);
+        if (isActive) await loadDashboard();
       }
     };
 
-    const handleRestaurantOrderChanged = (
-      event: RestaurantOrderChangedEvent
-    ) => {
+    const handleRestaurantOrderChanged = () => {
       void loadDashboard().catch((refreshError) => {
         console.error("Sipariş listesi güncellenemedi.", refreshError);
       });
-
-      if (event.orderId) {
-        void refreshOrder(event.orderId).catch((refreshError) => {
-          console.error("Sipariş ayrıntısı güncellenemedi.", refreshError);
-        });
-      }
     };
 
+    connection.on("NewOrder", handleRestaurantOrderChanged);
     connection.on("RestaurantOrderChanged", handleRestaurantOrderChanged);
 
     connection.onreconnected(() => {
@@ -269,10 +211,11 @@ function RestaurantDashboard({ onClose }: RestaurantDashboardProps) {
 
     return () => {
       isActive = false;
+      connection.off("NewOrder", handleRestaurantOrderChanged);
       connection.off("RestaurantOrderChanged", handleRestaurantOrderChanged);
       void connection.stop();
     };
-  }, [loadDashboard, refreshOrder]);
+  }, [loadDashboard]);
 
   const updateOrderStatus = async (nextStatus: number) => {
     if (!selectedOrder) return;
@@ -287,7 +230,6 @@ function RestaurantDashboard({ onClose }: RestaurantDashboardProps) {
         { status: nextStatus }
       );
 
-      setSelectedOrder(updatedOrder);
       setOrders((current) =>
         current.map((order) =>
           order.id === updatedOrder.id ? updatedOrder : order
@@ -389,11 +331,7 @@ function RestaurantDashboard({ onClose }: RestaurantDashboardProps) {
             </aside>
 
             <main className="restaurant-dashboard-main">
-              {detailLoading ? (
-                <div className="restaurant-dashboard-message">
-                  Sipariş ayrıntısı yükleniyor...
-                </div>
-              ) : selectedOrder ? (
+              {selectedOrder ? (
                 <>
                   <div className="restaurant-dashboard-detail-heading">
                     <div>

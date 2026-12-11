@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useState } from "react";
+﻿import { useCallback, useEffect, useRef, useState } from "react";
 import { HubConnectionBuilder } from "@microsoft/signalr";
 import { apiRequest } from "./api";
 import "./CourierDashboard.css";
@@ -50,11 +50,17 @@ function CourierDashboard({ onClose }: CourierDashboardProps) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
 
+  const latestLoad = useRef(0);
+  const hasActiveDelivery = assignedOrders.some((order) => order.status === 3 || order.status === 4);
+
   const loadDashboard = useCallback(async () => {
+    const request = ++latestLoad.current;
     const [available, assigned] = await Promise.all([
       apiRequest<AvailableOrder[]>("/api/courier/orders/available"),
       apiRequest<Order[]>("/api/courier/orders/assigned"),
     ]);
+
+    if (request !== latestLoad.current) return;
 
     setAvailableOrders(available);
     setAssignedOrders(assigned);
@@ -90,6 +96,7 @@ function CourierDashboard({ onClose }: CourierDashboardProps) {
   }, [loadDashboard]);
 
   useEffect(() => {
+    if (loading) return;
     let active = true;
 
     const connection = new HubConnectionBuilder()
@@ -97,24 +104,29 @@ function CourierDashboard({ onClose }: CourierDashboardProps) {
       .withAutomaticReconnect()
       .build();
 
-    const joinCourier = async () => {
-      await connection.invoke("JoinCourierAsync");
+    const syncCourier = async () => {
+      try {
+        if (!hasActiveDelivery) await connection.invoke("JoinCourierAsync");
+      } finally {
+        if (active) await loadDashboard();
+      }
     };
 
-    const handleOrderClaimed = () => {
+    const handleOrdersChanged = () => {
       void loadDashboard().catch(console.error);
     };
 
-    connection.on("OrderClaimed", handleOrderClaimed);
+    connection.on("OrderAvailable", handleOrdersChanged);
+    connection.on("OrderClaimed", handleOrdersChanged);
 
     connection.onreconnected(() => {
-      void joinCourier().catch(console.error);
+      void syncCourier().catch(console.error);
     });
 
     void connection.start()
       .then(async () => {
         if (!active) return;
-        await joinCourier();
+        await syncCourier();
       })
       .catch((connectionError) => {
         if (active) {
@@ -124,10 +136,11 @@ function CourierDashboard({ onClose }: CourierDashboardProps) {
 
     return () => {
       active = false;
-      connection.off("OrderClaimed", handleOrderClaimed);
+      connection.off("OrderAvailable", handleOrdersChanged);
+      connection.off("OrderClaimed", handleOrdersChanged);
       void connection.stop();
     };
-  }, [loadDashboard]);
+  }, [hasActiveDelivery, loading, loadDashboard]);
 
   const claimOrder = async (orderId: number) => {
     setWorking(true);
