@@ -361,3 +361,10 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Local environment files and temporary backups
+.env
+.env.*
+!.env.example
+*.bak
+*.before-*
+*.admin-backup

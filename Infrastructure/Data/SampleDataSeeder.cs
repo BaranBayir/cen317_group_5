@@ -14,6 +14,23 @@ public static class SampleDataSeeder
         AppDbContext dbContext,
         IConfiguration configuration)
     {
+        await EnsureUserAsync(
+            userManager,
+            "demo.courier@example.test",
+            "Demo",
+            "Courier",
+            RoleNames.Courier,
+            configuration["DemoAccounts:CourierPassword"]);
+
+        await EnsureCourierProfileAsync(userManager, dbContext);
+
+        await EnsureUserAsync(
+            userManager,
+            "demo.admin@example.test",
+            "Demo",
+            "Admin",
+            RoleNames.Admin,
+            configuration["DemoAccounts:AdminPassword"]);
         await EnsureRestaurantAsync(
             userManager,
             dbContext,
@@ -103,6 +120,21 @@ public static class SampleDataSeeder
                 }
             });
 
+        await EnsureUserAsync(
+            userManager,
+            "demo.courier@example.test",
+            "Demo",
+            "Courier",
+            RoleNames.Courier,
+            configuration["DemoAccounts:CourierPassword"]);
+
+        await EnsureUserAsync(
+            userManager,
+            "demo.admin@example.test",
+            "Demo",
+            "Admin",
+            RoleNames.Admin,
+            configuration["DemoAccounts:AdminPassword"]);
         await EnsureRestaurantAsync(
             userManager,
             dbContext,
@@ -220,6 +252,84 @@ public static class SampleDataSeeder
             Address = address,
             PhoneNumber = phoneNumber,
             Menu = menu
+        });
+
+        await dbContext.SaveChangesAsync();
+    }
+
+    private static async Task EnsureUserAsync(
+        UserManager<ApplicationUser> userManager,
+        string email,
+        string firstName,
+        string lastName,
+        string roleName,
+        string? password)
+    {
+        var user = await userManager.FindByEmailAsync(email);
+
+        if (user is null)
+        {
+            if (string.IsNullOrWhiteSpace(password))
+                throw new InvalidOperationException(
+                    $"Password configuration is missing for {email}.");
+
+            user = new ApplicationUser
+            {
+                UserName = email,
+                Email = email,
+                FirstName = firstName,
+                LastName = lastName
+            };
+
+            var createResult = await userManager.CreateAsync(user, password);
+
+            if (!createResult.Succeeded)
+            {
+                var errors = string.Join(
+                    ", ",
+                    createResult.Errors.Select(e => e.Description));
+
+                throw new InvalidOperationException(
+                    $"Demo user could not be created ({email}): {errors}");
+            }
+        }
+
+        if (!await userManager.IsInRoleAsync(user, roleName))
+        {
+            var roleResult = await userManager.AddToRoleAsync(user, roleName);
+
+            if (!roleResult.Succeeded)
+            {
+                var errors = string.Join(
+                    ", ",
+                    roleResult.Errors.Select(e => e.Description));
+
+                throw new InvalidOperationException(
+                    $"Role could not be assigned ({email}): {errors}");
+            }
+        }
+    }
+    private static async Task EnsureCourierProfileAsync(
+        UserManager<ApplicationUser> userManager,
+        AppDbContext dbContext)
+    {
+        var courierUser = await userManager.FindByEmailAsync(
+            "demo.courier@example.test");
+
+        if (courierUser is null)
+            throw new InvalidOperationException(
+                "Demo courier user was not found.");
+
+        var courierExists = await dbContext.Couriers
+            .AnyAsync(c => c.UserId == courierUser.Id);
+
+        if (courierExists)
+            return;
+
+        dbContext.Couriers.Add(new Courier
+        {
+            UserId = courierUser.Id,
+            IsAvailable = true
         });
 
         await dbContext.SaveChangesAsync();

@@ -1,4 +1,4 @@
-﻿
+
 using Application.DTOs.Restaurants;
 using Application.Interfaces;
 using Infrastructure.Data;
@@ -23,6 +23,21 @@ public class RestaurantService(AppDbContext dbContext) : IRestaurantService
             .ToListAsync();
     }
 
+    public async Task<RestaurantDto?> GetOwnedRestaurantAsync(int userId)
+    {
+        return await dbContext.Restaurants
+            .AsNoTracking()
+            .Where(restaurant => restaurant.UserId == userId)
+            .OrderBy(restaurant => restaurant.Id)
+            .Select(restaurant => new RestaurantDto
+            {
+                Id = restaurant.Id,
+                Name = restaurant.Name,
+                Address = restaurant.Address,
+                PhoneNumber = restaurant.PhoneNumber
+            })
+            .FirstOrDefaultAsync();
+    }
     public async Task<RestaurantMenuDto?> GetMenuAsync(int restaurantId)
     {
         var restaurant = await dbContext.Restaurants

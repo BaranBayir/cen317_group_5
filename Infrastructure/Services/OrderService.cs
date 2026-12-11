@@ -1,4 +1,4 @@
-﻿using Application.DTOs.Orders;
+using Application.DTOs.Orders;
 using Application.Interfaces;
 using Domain.Entities;
 using Domain.Enums;
@@ -370,23 +370,43 @@ public class OrderService(AppDbContext dbContext) : IOrderService
         if (courier is null || !courier.IsAvailable)
             return OrderResult.Fail(OrderFailure.Forbidden, "An available courier profile is required.");
 
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+
+        var courierAffected = await dbContext.Couriers
+            .Where(c => c.Id == courier.Id &&
+                c.UserId == userId &&
+                c.IsAvailable &&
+                !dbContext.Orders.Any(o =>
+                    o.CourierId == c.Id &&
+                    o.Status != OrderStatus.Delivered &&
+                    o.Status != OrderStatus.Cancelled))
+            .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.IsAvailable, false));
+
+        if (courierAffected == 0)
+        {
+            await transaction.RollbackAsync();
+            return OrderResult.Fail(OrderFailure.Conflict, "The courier already has an active order or is unavailable.");
+        }
+
         var affected = await AvailableOrders()
-            .Where(o => o.Id == orderId &&
-                dbContext.Couriers.Any(c => c.Id == courier.Id && c.UserId == userId && c.IsAvailable))
+            .Where(o => o.Id == orderId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(o => o.CourierId, (int?)courier.Id));
 
         if (affected == 0)
         {
+            await transaction.RollbackAsync();
+
             return await dbContext.Orders.AnyAsync(o => o.Id == orderId)
                 ? OrderResult.Fail(OrderFailure.Conflict, "The order is no longer available to claim.")
                 : OrderResult.Fail(OrderFailure.NotFound, "The order was not found.");
         }
 
+        await transaction.CommitAsync();
+
         var order = await OrderDetailsQuery()
             .SingleAsync(o => o.Id == orderId && o.CourierId == courier.Id);
         return OrderResult.Success(MapOrder(order));
     }
-
     public async Task<OrderResult> UpdateCourierStatusAsync(int userId, int orderId, OrderStatus status)
     {
         var courier = await FindCourierAsync(userId);
@@ -398,7 +418,8 @@ public class OrderService(AppDbContext dbContext) : IOrderService
             orderId, status,
             (current, next) =>
                 (current == OrderStatus.ReadyForPickup && next == OrderStatus.OutForDelivery) ||
-                (current == OrderStatus.OutForDelivery && next == OrderStatus.Delivered));
+                (current == OrderStatus.OutForDelivery && next == OrderStatus.Delivered),
+            courier.Id);
     }
 
     private Task<Courier?> FindCourierAsync(int userId) =>
@@ -411,7 +432,8 @@ public class OrderService(AppDbContext dbContext) : IOrderService
         IQueryable<Order> scopedOrders,
         int orderId,
         OrderStatus status,
-        Func<OrderStatus, OrderStatus, bool> canTransition)
+        Func<OrderStatus, OrderStatus, bool> canTransition,
+        int? courierId = null)
     {
         if (!Enum.IsDefined(typeof(OrderStatus), status))
         {
@@ -452,6 +474,16 @@ public class OrderService(AppDbContext dbContext) : IOrderService
         });
 
         await dbContext.SaveChangesAsync();
+
+        if (courierId.HasValue && status == OrderStatus.Delivered)
+        {
+            var courierAffected = await dbContext.Couriers
+                .Where(c => c.Id == courierId.Value)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.IsAvailable, true));
+
+            if (courierAffected == 0)
+                return OrderResult.Fail(OrderFailure.Conflict, "The courier profile could not be updated.");
+        }
 
         var updatedOrder = await OrderDetailsQuery().SingleAsync(o => o.Id == orderId);
         await transaction.CommitAsync();

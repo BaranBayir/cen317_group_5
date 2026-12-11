@@ -1,5 +1,8 @@
-﻿
+
+using System.Security.Claims;
 using Application.Interfaces;
+using Infrastructure.Identity;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace API.Controllers;
@@ -16,6 +19,19 @@ public class RestaurantsController(IRestaurantService restaurantService) : Contr
         return Ok(restaurants);
     }
 
+    [Authorize(Roles = RoleNames.RestaurantOwner)]
+    [HttpGet("mine")]
+    public async Task<IActionResult> GetMine()
+    {
+        var value = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (!int.TryParse(value, out var userId) || userId <= 0)
+            return Unauthorized();
+
+        var restaurant = await restaurantService.GetOwnedRestaurantAsync(userId);
+
+        return restaurant is null ? NotFound() : Ok(restaurant);
+    }
     [HttpGet("{id:int:min(1)}/menu")]
     public async Task<IActionResult> GetMenu(int id)
     {

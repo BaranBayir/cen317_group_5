@@ -1,4 +1,4 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using API.Hubs;
 using Application.DTOs.Orders;
 using Application.Interfaces;
@@ -69,6 +69,16 @@ public class CourierOrdersController(IOrderService orderService, IHubContext<Ord
                 orderId = result.Order?.Id,
                 status = result.Order?.Status
             });
+
+            if (result.Order is not null)
+            {
+                await orderHub.Clients.Group($"restaurant:{result.Order.RestaurantId}")
+                    .SendAsync("RestaurantOrderChanged", new
+                    {
+                        orderId = result.Order.Id,
+                        status = result.Order.Status
+                    });
+            }
         }
 
         return ToResponse(result);
