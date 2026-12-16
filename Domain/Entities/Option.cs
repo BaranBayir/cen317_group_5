@@ -5,6 +5,7 @@ public class Option
     public int Id { get; set; }
     public int OptionGroupId { get; set; }
     public string Name { get; set; } = string.Empty;
+    public bool IsArchived { get; set; }
     public decimal PriceModifier { get; set; }
 
     public OptionGroup OptionGroup { get; set; } = null!;

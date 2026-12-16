@@ -4,6 +4,7 @@ public class OptionGroup
 {
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
+    public bool IsArchived { get; set; }
     public int CategoryItemId { get; set; }
     public bool IsRequired { get; set; }
     public int MinSelect { get; set; }

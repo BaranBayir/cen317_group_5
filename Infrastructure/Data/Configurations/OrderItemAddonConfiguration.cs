@@ -8,6 +8,7 @@ public class OrderItemAddonConfiguration : IEntityTypeConfiguration<OrderItemAdd
 {
     public void Configure(EntityTypeBuilder<OrderItemAddon> builder)
     {
+        builder.Property(x => x.AddonName).HasMaxLength(255).IsRequired();
         builder.Property(x => x.PriceModifier).HasDefaultValue(0m);
         builder.HasIndex(x => new { x.OrderItemId, x.AddonId }).IsUnique();
 

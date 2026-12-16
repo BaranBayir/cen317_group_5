@@ -79,6 +79,39 @@
   grid-template-columns: 320px minmax(0, 1fr);
 }
 
+.restaurant-dashboard-pane {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.restaurant-dashboard-pane[hidden] {
+  display: none;
+}
+
+.restaurant-dashboard-navigation {
+  display: flex;
+  gap: 8px;
+  padding: 10px 18px;
+  border-bottom: 1px solid #eee9dd;
+}
+
+.restaurant-dashboard-navigation button {
+  padding: 9px 14px;
+  color: #3a493c;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.restaurant-dashboard-navigation button[aria-pressed="true"] {
+  background: #e8efe5;
+  border-color: #c9d8c5;
+}
+
 .restaurant-dashboard-sidebar {
   min-height: 0;
   overflow-y: auto;

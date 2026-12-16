@@ -211,10 +211,11 @@ public class CartService(AppDbContext dbContext) : ICartService
             .Include(i => i.OptionGroups)
                 .ThenInclude(g => g.Options)
             .Include(i => i.Addons)
-            .SingleOrDefaultAsync(i => i.Id == categoryItemId);
+            .SingleOrDefaultAsync(i => i.Id == categoryItemId &&
+                !i.IsArchived && !i.Category.IsArchived);
     }
 
-    private static bool TryValidateSelections(
+    internal static bool TryValidateSelections(
         CategoryItem categoryItem,
         IReadOnlyCollection<int> optionIds,
         IReadOnlyCollection<int> addonIds,
@@ -238,9 +239,8 @@ public class CartService(AppDbContext dbContext) : ICartService
             return false;
         }
 
-        var availableOptions = categoryItem.OptionGroups
-            .SelectMany(g => g.Options)
-            .ToList();
+        var activeGroups = categoryItem.OptionGroups.Where(g => !g.IsArchived);
+        var availableOptions = activeGroups.SelectMany(g => g.Options.Where(o => !o.IsArchived));
 
         selectedOptions = availableOptions
             .Where(o => optionIds.Contains(o.Id))
@@ -252,7 +252,7 @@ public class CartService(AppDbContext dbContext) : ICartService
             return false;
         }
 
-        foreach (var group in categoryItem.OptionGroups)
+        foreach (var group in activeGroups)
         {
             var selectedCount = selectedOptions.Count(
                 o => o.OptionGroupId == group.Id);
@@ -275,7 +275,7 @@ public class CartService(AppDbContext dbContext) : ICartService
         }
 
         selectedAddons = categoryItem.Addons
-            .Where(a => addonIds.Contains(a.Id))
+            .Where(a => !a.IsArchived && addonIds.Contains(a.Id))
             .ToList();
 
         if (selectedAddons.Count != addonIds.Count)

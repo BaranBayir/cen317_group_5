@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HubConnectionBuilder } from "@microsoft/signalr";
 import { apiRequest } from "./api";
+import RestaurantMenuManager from "./RestaurantMenuManager";
 import "./RestaurantDashboard.css";
 
 type Restaurant = {
@@ -50,6 +51,7 @@ type Order = {
 
 type RestaurantDashboardProps = {
   onClose: () => void;
+  onMenuChanged: () => void;
 };
 
 const statusLabels: Record<number, string> = {
@@ -102,7 +104,8 @@ function formatDate(value: string): string {
   }).format(date);
 }
 
-function RestaurantDashboard({ onClose }: RestaurantDashboardProps) {
+function RestaurantDashboard({ onClose, onMenuChanged }: RestaurantDashboardProps) {
+  const [section, setSection] = useState<"orders" | "menu">("orders");
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
@@ -279,12 +282,23 @@ function RestaurantDashboard({ onClose }: RestaurantDashboardProps) {
           </button>
         </header>
 
-        {error && (
+        <nav className="restaurant-dashboard-navigation" aria-label="Restoran paneli bölümleri">
+          <button type="button" aria-pressed={section === "orders"}
+            onClick={() => setSection("orders")}>Siparişler</button>
+          <button type="button" aria-pressed={section === "menu"}
+            onClick={() => setSection("menu")}>Menü yönetimi</button>
+        </nav>
+
+        {section === "orders" && error && (
           <div className="restaurant-dashboard-error" role="alert">
             {error}
           </div>
         )}
 
+        <div className="restaurant-dashboard-pane" hidden={section !== "menu"}>
+          <RestaurantMenuManager onMenuChanged={onMenuChanged} />
+        </div>
+        <div className="restaurant-dashboard-pane" hidden={section !== "orders"}>
         {loading ? (
           <div className="restaurant-dashboard-message">
             Siparişler yükleniyor...
@@ -457,6 +471,7 @@ function RestaurantDashboard({ onClose }: RestaurantDashboardProps) {
             </main>
           </div>
         )}
+        </div>
       </section>
     </div>
   );

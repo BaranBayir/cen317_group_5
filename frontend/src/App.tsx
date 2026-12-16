@@ -173,6 +173,7 @@ function App() {
   const [isOrdersOpen, setIsOrdersOpen] = useState(false);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [isRestaurantDashboardOpen, setIsRestaurantDashboardOpen] = useState(false);
+  const [menuRevision, setMenuRevision] = useState(0);
   const [isCourierDashboardOpen, setIsCourierDashboardOpen] = useState(false);
   const [isAdminDashboardOpen, setIsAdminDashboardOpen] = useState(false);
   const [selectedRestaurant, setSelectedRestaurant] =
@@ -349,7 +350,7 @@ function App() {
     return () => {
       isActive = false;
     };
-  }, [selectedRestaurant]);
+  }, [selectedRestaurant, menuRevision]);
 
   const filteredRestaurants = useMemo(() => {
     return restaurants.filter((restaurant) => {
@@ -436,6 +437,7 @@ function App() {
       {isRestaurantDashboardOpen && authUser?.roles.includes("restaurant_owner") && (
         <RestaurantDashboard
           onClose={() => setIsRestaurantDashboardOpen(false)}
+          onMenuChanged={() => setMenuRevision((revision) => revision + 1)}
         />
       )}
       {isCourierDashboardOpen && authUser?.roles.includes("courier") && (

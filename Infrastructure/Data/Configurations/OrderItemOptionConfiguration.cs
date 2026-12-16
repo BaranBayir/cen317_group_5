@@ -8,6 +8,7 @@ public class OrderItemOptionConfiguration : IEntityTypeConfiguration<OrderItemOp
 {
     public void Configure(EntityTypeBuilder<OrderItemOption> builder)
     {
+        builder.Property(x => x.OptionName).HasMaxLength(255).IsRequired();
         builder.Property(x => x.PriceModifier).HasDefaultValue(0m);
         builder.HasIndex(x => new { x.OrderItemId, x.OptionId }).IsUnique();
 

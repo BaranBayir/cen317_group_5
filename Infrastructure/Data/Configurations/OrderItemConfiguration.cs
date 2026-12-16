@@ -8,6 +8,7 @@ public class OrderItemConfiguration : IEntityTypeConfiguration<OrderItem>
 {
     public void Configure(EntityTypeBuilder<OrderItem> builder)
     {
+        builder.Property(x => x.ProductName).HasMaxLength(255).IsRequired();
         builder.Property(x => x.Quantity).HasDefaultValue(1);
         builder.Property(x => x.DiscountAmount).HasDefaultValue(0m);
 

@@ -33,6 +33,9 @@ namespace Infrastructure.Data.Migrations
                     b.Property<int>("CategoryItemId")
                         .HasColumnType("int");
 
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -110,6 +113,9 @@ namespace Infrastructure.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("bit");
+
                     b.Property<int>("MenuId")
                         .HasColumnType("int");
 
@@ -135,6 +141,9 @@ namespace Infrastructure.Data.Migrations
 
                     b.Property<int>("CategoryId")
                         .HasColumnType("int");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("bit");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -229,6 +238,9 @@ namespace Infrastructure.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("HasDemoCatalog")
+                        .HasColumnType("bit");
+
                     b.Property<int>("RestaurantId")
                         .HasColumnType("int");
 
@@ -247,6 +259,9 @@ namespace Infrastructure.Data.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("bit");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -279,6 +294,9 @@ namespace Infrastructure.Data.Migrations
 
                     b.Property<int>("CategoryItemId")
                         .HasColumnType("int");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("IsRequired")
                         .HasColumnType("bit");
@@ -372,6 +390,11 @@ namespace Infrastructure.Data.Migrations
                     b.Property<int>("OrderId")
                         .HasColumnType("int");
 
+                    b.Property<string>("ProductName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
                     b.Property<int?>("PromotionId")
                         .HasColumnType("int");
 
@@ -406,6 +429,11 @@ namespace Infrastructure.Data.Migrations
                     b.Property<int>("AddonId")
                         .HasColumnType("int");
 
+                    b.Property<string>("AddonName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
                     b.Property<int>("OrderItemId")
                         .HasColumnType("int");
 
@@ -435,6 +463,11 @@ namespace Infrastructure.Data.Migrations
 
                     b.Property<int>("OptionId")
                         .HasColumnType("int");
+
+                    b.Property<string>("OptionName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
 
                     b.Property<int>("OrderItemId")
                         .HasColumnType("int");

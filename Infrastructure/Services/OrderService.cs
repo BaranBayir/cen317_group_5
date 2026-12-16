@@ -3,6 +3,7 @@ using Application.Interfaces;
 using Domain.Entities;
 using Domain.Enums;
 using Infrastructure.Data;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Infrastructure.Services;
@@ -13,8 +14,27 @@ public class OrderService(AppDbContext dbContext) : IOrderService
         int userId,
         CreateOrderRequest request)
     {
+        try
+        {
+            return await CreateOrderAsync(userId, request);
+        }
+        catch (SqlException exception) when (exception.Number == 1205)
+        {
+            return CheckoutConflict();
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 1205 })
+        {
+            return CheckoutConflict();
+        }
+    }
+
+    private static OrderResult CheckoutConflict() =>
+        OrderResult.Fail(OrderFailure.Conflict, "Sepet veya menü güncelleniyor. Lütfen tekrar deneyin.");
+
+    private async Task<OrderResult> CreateOrderAsync(int userId, CreateOrderRequest request)
+    {
         await using var transaction =
-            await dbContext.Database.BeginTransactionAsync();
+            await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
 
         var address = await dbContext.CustomerAddresses
             .FirstOrDefaultAsync(a =>
@@ -29,8 +49,15 @@ public class OrderService(AppDbContext dbContext) : IOrderService
         }
 
         var cart = await dbContext.Carts
+            .AsSplitQuery()
             .Include(c => c.CartItems)
                 .ThenInclude(i => i.CategoryItem)
+                    .ThenInclude(i => i.Category)
+            .Include(c => c.CartItems)
+                .ThenInclude(i => i.CategoryItem.OptionGroups)
+                    .ThenInclude(g => g.Options)
+            .Include(c => c.CartItems)
+                .ThenInclude(i => i.CategoryItem.Addons)
             .Include(c => c.CartItems)
                 .ThenInclude(i => i.SelectedOptions)
                     .ThenInclude(o => o.Option)
@@ -48,6 +75,19 @@ public class OrderService(AppDbContext dbContext) : IOrderService
                 "Your cart is empty.");
         }
 
+        foreach (var line in cart.CartItems)
+        {
+            if (line.CategoryItem.IsArchived || line.CategoryItem.Category.IsArchived ||
+                !CartService.TryValidateSelections(line.CategoryItem,
+                    line.SelectedOptions.Select(o => o.OptionId).ToArray(),
+                    line.SelectedAddons.Select(a => a.AddonId).ToArray(),
+                    out _, out _, out _))
+            {
+                return OrderResult.Fail(OrderFailure.Conflict,
+                    $"'{line.CategoryItem.Name}' menüde değişti. Ürünü sepetten kaldırıp güncel menüden yeniden seçin.");
+            }
+        }
+
         var cartLines = cart.CartItems.Select(item =>
         {
             var unitPrice =
@@ -63,6 +103,8 @@ public class OrderService(AppDbContext dbContext) : IOrderService
         }).ToList();
 
         var subtotal = cartLines.Sum(line => line.LineTotal);
+        if (subtotal > 99_999_999.99m)
+            return OrderResult.Fail(OrderFailure.Validation, "Sepet tutarı izin verilen üst sınırı aşıyor.");
 
         Promotion? promotion = null;
         var itemDiscounts = new Dictionary<int, decimal>();
@@ -224,6 +266,7 @@ public class OrderService(AppDbContext dbContext) : IOrderService
             return new OrderItem
             {
                 CategoryItemId = line.Item.CategoryItemId,
+                ProductName = line.Item.CategoryItem.Name,
                 Quantity = line.Item.Quantity,
                 UnitPrice = line.UnitPrice,
                 PromotionId = lineDiscount > 0 ? promotion?.Id : null,
@@ -233,6 +276,7 @@ public class OrderService(AppDbContext dbContext) : IOrderService
                     .Select(option => new OrderItemOption
                     {
                         OptionId = option.OptionId,
+                        OptionName = option.Option.Name,
                         PriceModifier = option.Option.PriceModifier
                     })
                     .ToList(),
@@ -241,6 +285,7 @@ public class OrderService(AppDbContext dbContext) : IOrderService
                     .Select(addon => new OrderItemAddon
                     {
                         AddonId = addon.AddonId,
+                        AddonName = addon.Addon.Name,
                         PriceModifier = addon.Addon.PriceModifier
                     })
                     .ToList()
@@ -519,13 +564,9 @@ public class OrderService(AppDbContext dbContext) : IOrderService
             .Include(o => o.Restaurant)
             .Include(o => o.Promotion)
             .Include(o => o.OrderItems)
-                .ThenInclude(i => i.CategoryItem)
-            .Include(o => o.OrderItems)
                 .ThenInclude(i => i.OrderItemOptions)
-                    .ThenInclude(x => x.Option)
             .Include(o => o.OrderItems)
                 .ThenInclude(i => i.OrderItemAddons)
-                    .ThenInclude(x => x.Addon)
             .Include(o => o.StatusHistory);
     }
 
@@ -555,7 +596,7 @@ public class OrderService(AppDbContext dbContext) : IOrderService
             {
                 Id = item.Id,
                 CategoryItemId = item.CategoryItemId,
-                ProductName = item.CategoryItem.Name,
+                ProductName = item.ProductName,
                 Quantity = item.Quantity,
                 UnitPrice = item.UnitPrice,
                 DiscountAmount = item.DiscountAmount,
@@ -566,7 +607,7 @@ public class OrderService(AppDbContext dbContext) : IOrderService
                     .Select(option => new OrderItemOptionDto
                     {
                         OptionId = option.OptionId,
-                        Name = option.Option.Name,
+                        Name = option.OptionName,
                         PriceModifier = option.PriceModifier
                     })
                     .ToList(),
@@ -575,7 +616,7 @@ public class OrderService(AppDbContext dbContext) : IOrderService
                     .Select(addon => new OrderItemAddonDto
                     {
                         AddonId = addon.AddonId,
-                        Name = addon.Addon.Name,
+                        Name = addon.AddonName,
                         PriceModifier = addon.PriceModifier
                     })
                     .ToList()

@@ -63,6 +63,10 @@ public static class DemoCatalogSeeder
             }
 
             restaurant.Menu ??= new Menu();
+            // Once the sample catalog has been added, leave the owner's edits in place.
+            if (restaurant.Menu.HasDemoCatalog)
+                continue;
+
             foreach (var sampleCategory in sample.Categories)
             {
                 var category = restaurant.Menu.Categories.FirstOrDefault(
@@ -88,6 +92,7 @@ public static class DemoCatalogSeeder
                 }
             }
 
+            restaurant.Menu.HasDemoCatalog = true;
             await dbContext.SaveChangesAsync();
         }
 
