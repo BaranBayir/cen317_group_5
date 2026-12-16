@@ -565,7 +565,7 @@ namespace Infrastructure.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
-                    b.Property<int>("RestaurantId")
+                    b.Property<int?>("RestaurantId")
                         .HasColumnType("int");
 
                     b.Property<DateTime>("StartAt")
@@ -1129,8 +1129,7 @@ namespace Infrastructure.Data.Migrations
                     b.HasOne("Domain.Entities.Restaurant", "Restaurant")
                         .WithMany("Promotions")
                         .HasForeignKey("RestaurantId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.Navigation("Restaurant");
                 });

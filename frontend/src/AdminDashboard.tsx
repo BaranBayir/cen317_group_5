@@ -1,5 +1,6 @@
 ﻿import { useEffect, useState } from "react";
 import { apiRequest } from "./api";
+import AdminPromotionForm from "./AdminPromotionForm";
 import "./AdminDashboard.css";
 
 type AdminDashboardData = {
@@ -104,6 +105,7 @@ function AdminDashboard({ onClose }: Props) {
             ))}
           </div>
         )}
+        <AdminPromotionForm />
       </section>
     </div>
   );

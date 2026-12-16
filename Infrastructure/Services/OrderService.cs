@@ -117,9 +117,8 @@ public class OrderService(AppDbContext dbContext) : IOrderService
             promotion = await dbContext.Promotions
                 .AsNoTracking()
                 .Include(p => p.PromotionItems)
-                .FirstOrDefaultAsync(p =>
-                    p.Code != null &&
-                    p.Code.ToUpper() == promotionCode.ToUpper());
+                .WithCode(promotionCode)
+                .FirstOrDefaultAsync();
 
             if (promotion is null)
             {
@@ -140,7 +139,7 @@ public class OrderService(AppDbContext dbContext) : IOrderService
                     "This promotion is not active or valid at this time.");
             }
 
-            if (promotion.RestaurantId != cart.RestaurantId)
+            if (promotion.RestaurantId is int restaurantId && restaurantId != cart.RestaurantId)
             {
                 return OrderResult.Fail(
                     OrderFailure.Validation,

@@ -44,9 +44,8 @@ public class PromotionService(AppDbContext dbContext) : IPromotionService
         var promotion = await dbContext.Promotions
             .AsNoTracking()
             .Include(p => p.PromotionItems)
-            .FirstOrDefaultAsync(p =>
-                p.Code != null &&
-                p.Code.ToUpper() == code.ToUpper());
+            .WithCode(code)
+            .FirstOrDefaultAsync();
 
         if (promotion is null)
             return Invalid("Promotion code not found.", cartTotal);
@@ -63,7 +62,7 @@ public class PromotionService(AppDbContext dbContext) : IPromotionService
             return Invalid("This promotion is not valid at this time.", cartTotal);
         }
 
-        if (promotion.RestaurantId != cart.RestaurantId)
+        if (promotion.RestaurantId is int restaurantId && restaurantId != cart.RestaurantId)
             return Invalid("This promotion belongs to another restaurant.", cartTotal);
 
         if (promotion.MinOrderAmount < 0 ||

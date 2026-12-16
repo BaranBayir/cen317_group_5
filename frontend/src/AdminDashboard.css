@@ -93,6 +93,78 @@
   border-radius: 10px;
 }
 
+.admin-promotion {
+  margin-top: 26px;
+  border: 1px solid #e8edf3;
+  border-radius: 16px;
+  padding: 22px;
+  background: #fbfcfe;
+}
+
+.admin-promotion h3 {
+  margin: 0;
+}
+
+.admin-promotion > p:not(.admin-error):not(.admin-promotion-success) {
+  margin: 8px 0 16px;
+  color: #475569;
+}
+
+.admin-promotion fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin-promotion-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.admin-promotion label {
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.admin-promotion input,
+.admin-promotion select {
+  min-width: 0;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #172033;
+  font: inherit;
+  font-weight: normal;
+}
+
+.admin-promotion button[type="submit"] {
+  margin-top: 16px;
+  padding: 10px 15px;
+  background: #172033;
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.admin-promotion button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.admin-promotion-success {
+  margin: 12px 0 0;
+  color: #166534;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 700px) {
   .admin-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -104,7 +176,8 @@
 }
 
 @media (max-width: 450px) {
-  .admin-grid {
+  .admin-grid,
+  .admin-promotion-fields {
     grid-template-columns: 1fr;
   }
 }
